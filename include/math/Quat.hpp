@@ -38,18 +38,19 @@ template <typename T> struct Quat {
         return v + t * w + xyz.cross(t);
     }
 
-    Mat4<T> toMat4() const {
+    constexpr Mat3<T> toMat3() const {
         const T xx = x*x, yy = y*y, zz = z*z;
         const T xy = x*y, xz = x*z, yz = y*z;
         const T wx = w*x, wy = w*y, wz = w*z;
 
         return {{
-            {1 - 2*(yy+zz),     2*(xy+wz),     2*(xz-wy),             0},
-            {    2*(xy-wz), 1 - 2*(xx+zz),     2*(yz+wx),             0},
-            {    2*(xz+wy),     2*(yz-wx), 1 - 2*(xx+yy),             0},
-            {            0,             0,             0,             1}
+            {1 - 2*(yy+zz),     2*(xy+wz),     2*(xz-wy)},
+            {    2*(xy-wz), 1 - 2*(xx+zz),     2*(yz+wx)},
+            {    2*(xz+wy),     2*(yz-wx), 1 - 2*(xx+yy)}
         }};
     }
+
+    constexpr Mat4<T> toMat4() const { return Mat4<T>::fromMat3(toMat3()); }
 
     static Quat nlerp(const Quat& a, Quat b, const T t) {
         if (a.dot(b) < T(0)) b = Quat(-b.x, -b.y, -b.z, -b.w);

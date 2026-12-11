@@ -6,6 +6,7 @@ ext/tinyobjloader/
 ext/cgltf/
 ext/vulkan/
 ext/vma/
+ext/slang/
 lib/*
 !lib/.gitkeep
 bin/*

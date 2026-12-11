@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <ostream>
+#include <type_traits>
 
 // Anonymous structs inside a union are a compiler extension (every compiler we
 // target supports them, ISO C++ does not). The swizzle unions below are wrapped
@@ -59,8 +60,16 @@ template <typename T> struct Vec2 {
     constexpr Vec2& operator/=(const T s) { x /= s; y /= s; return *this; }
     constexpr Vec2& operator/=(const Vec2& v) { x /= v.x; y /= v.y; return *this; }
 
-    T& operator[](const std::size_t i) { return data()[i]; }
-    const T& operator[](const std::size_t i) const { return data()[i]; }
+    // stepping from &x to the next member is not allowed at compile time, so
+    // that path picks the member; at runtime it stays a plain index
+    constexpr T& operator[](const std::size_t i) {
+        if (std::is_constant_evaluated()) return i == 0 ? x : y;
+        return data()[i];
+    }
+    constexpr const T& operator[](const std::size_t i) const {
+        if (std::is_constant_evaluated()) return i == 0 ? x : y;
+        return data()[i];
+    }
 
     constexpr bool operator==(const Vec2& v) const { return (x == v.x) && (y == v.y); }
     constexpr bool operator!=(const Vec2& v) const { return !(*this == v); }
@@ -76,7 +85,7 @@ static_assert(
     "Vec2: unexpected padding"
 );
 
-template <typename T> Vec2<T> operator*(T s, Vec2<T> v) 
+template <typename T> constexpr Vec2<T> operator*(T s, Vec2<T> v) 
 { return {s * v.x, s * v.y}; }
 
 // Vec2 Free Functions ===================================================== //
@@ -145,8 +154,14 @@ template <typename T> struct Vec3 {
     constexpr Vec3& operator/=(const T s) { x /= s; y /= s; z /= s; return *this; }
     constexpr Vec3& operator/=(const Vec3& v) { x /= v.x; y /= v.y; z /= v.z; return *this; }
 
-    T& operator[](const std::size_t i) { return data()[i]; }
-    const T& operator[](const std::size_t i) const { return data()[i]; }
+    constexpr T& operator[](const std::size_t i) {
+        if (std::is_constant_evaluated()) return i == 0 ? x : (i == 1 ? y : z);
+        return data()[i];
+    }
+    constexpr const T& operator[](const std::size_t i) const {
+        if (std::is_constant_evaluated()) return i == 0 ? x : (i == 1 ? y : z);
+        return data()[i];
+    }
 
     constexpr bool operator==(const Vec3& v) const { return (x == v.x) && (y == v.y) && (z == v.z); }
     constexpr bool operator!=(const Vec3& v) const { return !(*this == v); }
@@ -162,7 +177,7 @@ static_assert(
     "Vec3: unexpected padding"
 );
 
-template <typename T> Vec3<T> operator*(T s, Vec3<T> v) 
+template <typename T> constexpr Vec3<T> operator*(T s, Vec3<T> v) 
 { return {s * v.x, s * v.y, s * v.z}; }
 
 // Vec3 Free Functions ===================================================== //
@@ -238,8 +253,14 @@ template <typename T> struct Vec4 {
     constexpr Vec4& operator/=(const T s) { x /= s; y /= s; z /= s; w /= s; return *this; }
     constexpr Vec4& operator/=(const Vec4& v) { x /= v.x; y /= v.y; z /= v.z; w /= v.w; return *this; }
 
-    T& operator[](const std::size_t i) { return data()[i]; }
-    const T& operator[](const std::size_t i) const { return data()[i]; }
+    constexpr T& operator[](const std::size_t i) {
+        if (std::is_constant_evaluated()) return i == 0 ? x : (i == 1 ? y : (i == 2 ? z : w));
+        return data()[i];
+    }
+    constexpr const T& operator[](const std::size_t i) const {
+        if (std::is_constant_evaluated()) return i == 0 ? x : (i == 1 ? y : (i == 2 ? z : w));
+        return data()[i];
+    }
 
     constexpr bool operator==(const Vec4& v) const { return (x == v.x) && (y == v.y) && (z == v.z) && (w == v.w); }
     constexpr bool operator!=(const Vec4& v) const { return !(*this == v); }
@@ -256,7 +277,7 @@ static_assert(
     "Vec4: unexpected padding"
 );
 
-template <typename T> Vec4<T> operator*(T s, Vec4<T> v) 
+template <typename T> constexpr Vec4<T> operator*(T s, Vec4<T> v) 
 { return {s * v.x, s * v.y, s * v.z, s * v.w}; }
 
 // Vec4 Free Functions ===================================================== //

@@ -17,8 +17,8 @@
 #   no-vulkan      -> skip the Vulkan SDK entirely (software renderer only)
 #   rebuild-vulkan -> wipe ext/vulkan and re-download the SDK
 #   vulkan-full    -> keep the whole SDK instead of pruning it to ~520 MB
-#   deps           -> only fetch SDL3's source, the header-only libraries and
-#                     the Vulkan SDK, then stop: nothing is built. For a parent
+#   deps           -> only fetch SDL3's source, the header-only libraries, the
+#                     Vulkan SDK and Slang, then stop: nothing is built. For a parent
 #                     project that add_subdirectory()s VALO and builds SDL3
 #                     from ext/SDL3 itself
 #   valoc          -> build only valoc, the C++ to GLSL shader translator, into
@@ -47,6 +47,14 @@
 #   Also writes ext/vulkan/env.sh: source it to point the loader at the
 #   vendored ICD and layers, which are not in any system search path.
 #
+# Slang handling (vendored, prebuilt):
+#   ext/slang missing, or a different version -> download the pinned
+#                         SLANG_VERSION release for the host platform and prune
+#                         what shader compilation never uses (~177 MB -> ~60 MB).
+#                         Gives slangc, its standard modules and the headers,
+#                         including the preludes its C++ output includes.
+#   otherwise          -> skipped.
+#
 # header-only libs (vendored):
 #   ext/stb/stb_image.h missing               -> download (pinned STB_COMMIT) into ext/stb
 #   ext/tinyobjloader/tiny_obj_loader.h missing -> download (pinned TINYOBJ_TAG)
@@ -62,6 +70,7 @@
 #   ext/SDL3-install/         SDL3 headers, lib, cmake config (consumed by find_package)
 #   ext/vulkan/               Vulkan SDK (loader, layers, MoltenVK, glslc, headers)
 #   ext/vulkan/env.sh         runtime env for the vendored loader/ICD/layers
+#   ext/slang/                Slang (slangc, standard modules, headers)
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -103,6 +112,11 @@ VULKAN_DIR="ext/vulkan"
 VMA_TAG="${VMA_TAG:-v3.3.0}"
 VMA_URL="https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/$VMA_TAG/include/vk_mem_alloc.h"
 VMA_DIR="ext/vma"
+
+# Slang: the shader compiler. Its own release rather than the SDK's copy, which
+# lags behind and is pruned with the rest of the SDK's tooling.
+SLANG_VERSION="${SLANG_VERSION:-2026.22.1}"
+SLANG_DIR="ext/slang"
 
 BUILD_TYPE="Release"
 LINKAGE="static"
@@ -449,6 +463,73 @@ ENVEOF
     fi
 else
     echo "==> no-vulkan requested, skipping the Vulkan SDK"
+fi
+
+# ---------------------------------------------------------------------------
+# 1d. Vendor Slang (prebuilt, ~60 MB after pruning)
+# ---------------------------------------------------------------------------
+# Independent of Vulkan: it compiles shaders for every backend, the software
+# one included. A VERSION file records what is installed, so bumping
+# SLANG_VERSION replaces it on the next run.
+slang_asset() {
+    case "$(uname -s)-$(uname -m)" in
+        MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) echo "windows-x86_64" ;;
+        Linux-x86_64)                              echo "linux-x86_64" ;;
+        Linux-aarch64)                             echo "linux-aarch64" ;;
+        Darwin-arm64)                              echo "macos-aarch64" ;;
+        Darwin-x86_64)                             echo "macos-x86_64" ;;
+        *)                                         echo "" ;;
+    esac
+}
+
+SLANG_INSTALLED="$(cat "$SLANG_DIR/VERSION" 2>/dev/null || true)"
+SLANG_PLATFORM="$(slang_asset)"
+
+if [[ -z "$SLANG_PLATFORM" ]]; then
+    echo "==> WARNING: no Slang release for $(uname -s)-$(uname -m), skipping" >&2
+elif [[ "$SLANG_INSTALLED" == "$SLANG_VERSION" ]]; then
+    echo "==> Slang $SLANG_VERSION present in $SLANG_DIR"
+else
+    SLANG_TMP="build/slang-download"
+    SLANG_ARCHIVE="$SLANG_TMP/slang-$SLANG_VERSION-$SLANG_PLATFORM.tar.gz"
+    mkdir -p "$SLANG_TMP"
+
+    echo "==> Slang $SLANG_VERSION not found${SLANG_INSTALLED:+ (have $SLANG_INSTALLED)}, downloading"
+    [[ -f "$SLANG_ARCHIVE" ]] || curl -fL "${VK_CURL_PROGRESS[@]}" \
+        "https://github.com/shader-slang/slang/releases/download/v$SLANG_VERSION/slang-$SLANG_VERSION-$SLANG_PLATFORM.tar.gz" \
+        -o "$SLANG_ARCHIVE"
+
+    rm -rf "$SLANG_DIR"
+    mkdir -p "$SLANG_DIR"
+    tar -xzf "$SLANG_ARCHIVE" -C "$SLANG_DIR"
+
+    # releases have shipped both with and without a top-level folder
+    if [[ ! -d "$SLANG_DIR/bin" ]]; then
+        SLANG_INNER="$(find "$SLANG_DIR" -mindepth 1 -maxdepth 1 -type d | head -1)"
+        if [[ -n "$SLANG_INNER" && -d "$SLANG_INNER/bin" ]]; then
+            mv "$SLANG_INNER"/* "$SLANG_DIR"/
+            rmdir "$SLANG_INNER"
+        fi
+    fi
+
+    if ! ls "$SLANG_DIR"/bin/slangc* >/dev/null 2>&1; then
+        echo "error: unpacking $SLANG_ARCHIVE produced no bin/slangc" >&2
+        exit 1
+    fi
+
+    # slang-llvm is a JIT (~85 MB) - VALO compiles Slang's C++ output with the
+    # normal toolchain instead. gfx is Slang's own graphics test layer, and
+    # slangi / slangd / the driver are an interpreter, a language server and a
+    # front end nothing here calls.
+    rm -f  "$SLANG_DIR"/bin/slang-llvm.* "$SLANG_DIR"/lib/libslang-llvm.* \
+           "$SLANG_DIR"/bin/gfx.* "$SLANG_DIR"/lib/gfx.* "$SLANG_DIR"/lib/libgfx.* \
+           "$SLANG_DIR"/bin/slangi* "$SLANG_DIR"/bin/slangd* \
+           "$SLANG_DIR"/bin/slang.exe "$SLANG_DIR"/bin/slang 2>/dev/null || true
+    rm -rf "$SLANG_DIR/share" "$SLANG_DIR/docs" 2>/dev/null || true
+
+    echo "$SLANG_VERSION" > "$SLANG_DIR/VERSION"
+    remove_scratch "$SLANG_TMP"
+    echo "==> Slang $SLANG_VERSION installed to $SLANG_DIR ($(du -sh "$SLANG_DIR" | cut -f1))"
 fi
 
 if [[ "$DEPS_ONLY" == "1" ]]; then
