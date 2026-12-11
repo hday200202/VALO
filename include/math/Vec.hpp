@@ -30,6 +30,7 @@ template <typename T> struct Vec2 {
 
     constexpr Vec2() {}
     constexpr Vec2(const T x, const T y) : x(x), y(y) {}
+    constexpr Vec2(const T val) : x(val), y(val) {}
 
     T* data() { return &x; }
     const T* data() const { return &x; }
@@ -116,6 +117,7 @@ template <typename T> struct Vec3 {
     constexpr Vec3(const T x, const T y, const T z) : x(x), y(y), z(z) {}
     constexpr Vec3(const Vec2<T>& xy, const T z) : x(xy.x), y(xy.y), z(z) {}
     constexpr Vec3(const T x, const Vec2<T>& yz) : x(x), y(yz.x), z(yz.y) {}
+    constexpr Vec3(const T val) : x(val), y(val), z(val) {}
 
     T* data() { return &x; }
     const T* data() const { return &x; }
@@ -208,6 +210,7 @@ template <typename T> struct Vec4 {
     constexpr Vec4(const Vec2<T>& xy, const Vec2<T>& zw) : x(xy.x), y(xy.y), z(zw.x), w(zw.y) {}
     constexpr Vec4(const Vec3<T>& xyz, const T w) : x(xyz.x), y(xyz.y), z(xyz.z), w(w) {}
     constexpr Vec4(const T x, const Vec3<T>& yzw) : x(x), y(yzw.x), z(yzw.y), w(yzw.z) {}
+    constexpr Vec4(const T val) : x(val), y(val), z(val), w(val) {}
 
     T* data() { return &x; }
     const T* data() const { return &x; }
